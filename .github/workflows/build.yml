@@ -18,7 +18,10 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          grep -E "^e: |error:|What went wrong|Could not|> " build.log | head -60 | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+          { grep -E "^e: " build.log; grep -A6 "What went wrong" build.log; } | head -40 > errs.txt
+          # Las anotaciones están limitadas: agrupamos varias líneas por anotación
+          split -l 4 errs.txt part_
+          for f in part_*; do echo "::error::$(sed 's/%/%25/g' "$f" | tr '\n' '|' | cut -c1-3000)"; done
       - uses: actions/upload-artifact@v4
         with:
           name: MusicDL-apk
