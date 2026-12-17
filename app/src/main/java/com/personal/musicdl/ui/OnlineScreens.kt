@@ -319,7 +319,7 @@ fun VideoScreen(vm: MainViewModel, onDownload: (Video) -> Unit, onClose: () -> U
                         item { Pill("Repetir", Icons.Rounded.Repeat, s.loop) { s.toggleLoop() } }
                         item {
                             Pill("${s.speed}x", Icons.Rounded.Speed, s.speed != 1f) {
-                                s.setSpeed(speeds[(speeds.indexOf(s.speed) + 1) % speeds.size])
+                                s.changeSpeed(speeds[(speeds.indexOf(s.speed) + 1) % speeds.size])
                             }
                         }
                         item { Pill("-10 s", Icons.Rounded.Replay10) { s.seekBy(-10_000) } }
@@ -332,7 +332,7 @@ fun VideoScreen(vm: MainViewModel, onDownload: (Video) -> Unit, onClose: () -> U
                 if (heights.isNotEmpty()) item {
                     Text("Calidad", style = MaterialTheme.typography.labelLarge, color = Pal.Mauve, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp))
                     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        heights.forEach { h -> Pill("${h}p", null, !s.audioOnly && s.quality == h) { s.setQuality(h) } }
+                        heights.forEach { h -> Pill("${h}p", null, !s.audioOnly && s.quality == h) { s.changeQuality(h) } }
                     }
                 }
                 val desc = s.info?.description.orEmpty()

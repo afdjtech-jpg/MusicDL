@@ -71,7 +71,7 @@ class VideoSession(context: Context) {
 
     private fun fail() { error = "No hay formatos reproducibles para este vídeo" }
 
-    fun setQuality(h: Int) {
+    fun changeQuality(h: Int) {
         if (h == quality && !audioOnly) return
         quality = h; audioOnly = false
         prepare(player.currentPosition)
@@ -87,7 +87,7 @@ class VideoSession(context: Context) {
         player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
-    fun setSpeed(v: Float) { speed = v; player.setPlaybackSpeed(v) }
+    fun changeSpeed(v: Float) { speed = v; player.setPlaybackSpeed(v) }
 
     fun seekBy(ms: Long) {
         val d = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
