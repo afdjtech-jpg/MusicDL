@@ -147,11 +147,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Preferencias de interfaz ----------
     var menuStyle by mutableStateOf(prefs.menuStyle); private set
-    fun setMenuStyle(v: Int) { menuStyle = v; prefs.menuStyle = v }
+    fun changeMenuStyle(v: Int) { menuStyle = v; prefs.menuStyle = v }
     var dropAnimation by mutableStateOf(prefs.dropAnimation); private set
-    fun setDropAnimation(v: Boolean) { dropAnimation = v; prefs.dropAnimation = v }
+    fun changeDropAnimation(v: Boolean) { dropAnimation = v; prefs.dropAnimation = v }
     var quickMode by mutableStateOf(prefs.quickMode); private set
-    fun setQuickMode(v: Int) { quickMode = v; prefs.quickMode = v }
+    fun changeQuickMode(v: Int) { quickMode = v; prefs.quickMode = v }
 
     // ---------- Tema ----------
     var themeMode by mutableStateOf(prefs.themeMode); private set

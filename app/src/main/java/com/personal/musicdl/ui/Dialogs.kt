@@ -117,12 +117,12 @@ fun SettingsDialog(vm: MainViewModel, onPickCover: () -> Unit, onAddWidget: () -
                     }
                     Text("Menú al mantener pulsado", style = MaterialTheme.typography.bodySmall)
                     Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Pill("Simplificado", Icons.Rounded.Apps, vm.menuStyle == 0) { vm.setMenuStyle(0) }
-                        Pill("Detallado", Icons.Rounded.ViewList, vm.menuStyle == 1) { vm.setMenuStyle(1) }
+                        Pill("Simplificado", Icons.Rounded.Apps, vm.menuStyle == 0) { vm.changeMenuStyle(0) }
+                        Pill("Detallado", Icons.Rounded.ViewList, vm.menuStyle == 1) { vm.changeMenuStyle(1) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Animación de gota al cambiar de canción", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        Switch(vm.dropAnimation, vm::setDropAnimation)
+                        Switch(vm.dropAnimation, vm::changeDropAnimation)
                     }
                     Text("Carátula predeterminada (canciones sin portada)", style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
@@ -144,8 +144,8 @@ fun SettingsDialog(vm: MainViewModel, onPickCover: () -> Unit, onAddWidget: () -
                     }
                     Text("El mosaico y el widget escuchan con:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Pill("Audio interno", Icons.Rounded.PhoneAndroid, vm.quickMode == 0) { vm.setQuickMode(0) }
-                        Pill("Micrófono", Icons.Rounded.Mic, vm.quickMode == 1) { vm.setQuickMode(1) }
+                        Pill("Audio interno", Icons.Rounded.PhoneAndroid, vm.quickMode == 0) { vm.changeQuickMode(0) }
+                        Pill("Micrófono", Icons.Rounded.Mic, vm.quickMode == 1) { vm.changeQuickMode(1) }
                     }
                     Text(
                         if (vm.quickMode == 0) "Capta el sonido de otras apps (aunque uses audífonos). Android pide permiso cada vez: el sistema no deja guardarlo."
