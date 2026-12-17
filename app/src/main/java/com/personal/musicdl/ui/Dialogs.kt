@@ -115,6 +115,15 @@ fun SettingsDialog(vm: MainViewModel, onPickCover: () -> Unit, onAddWidget: () -
                         listOf("Sistema" to Icons.Rounded.BrightnessAuto, "Día" to Icons.Rounded.LightMode, "Noche" to Icons.Rounded.DarkMode)
                             .forEachIndexed { i, (label, icon) -> Pill(label, icon, vm.themeMode == i) { vm.setTheme(i) } }
                     }
+                    Text("Menú al mantener pulsado", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill("Simplificado", Icons.Rounded.Apps, vm.menuStyle == 0) { vm.setMenuStyle(0) }
+                        Pill("Detallado", Icons.Rounded.ViewList, vm.menuStyle == 1) { vm.setMenuStyle(1) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Animación de gota al cambiar de canción", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Switch(vm.dropAnimation, vm::setDropAnimation)
+                    }
                     Text("Carátula predeterminada (canciones sin portada)", style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
                         DefaultCover(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
@@ -133,6 +142,16 @@ fun SettingsDialog(vm: MainViewModel, onPickCover: () -> Unit, onAddWidget: () -
                     OutlinedButton(onClick = onAddTile) {
                         Icon(Icons.Rounded.DashboardCustomize, null); Spacer(Modifier.width(6.dp)); Text("Añadir a Ajustes rápidos")
                     }
+                    Text("El mosaico y el widget escuchan con:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill("Audio interno", Icons.Rounded.PhoneAndroid, vm.quickMode == 0) { vm.setQuickMode(0) }
+                        Pill("Micrófono", Icons.Rounded.Mic, vm.quickMode == 1) { vm.setQuickMode(1) }
+                    }
+                    Text(
+                        if (vm.quickMode == 0) "Capta el sonido de otras apps (aunque uses audífonos). Android pide permiso cada vez: el sistema no deja guardarlo."
+                        else "Sin aviso de permiso. Escucha por el micrófono: funciona con el altavoz, no con audífonos.",
+                        style = MaterialTheme.typography.bodySmall, color = Pal.TextDim
+                    )
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text("Reconocimiento (AudD)", style = MaterialTheme.typography.labelLarge, color = Pal.Mauve)
                     OutlinedTextField(token, { token = it }, label = { Text("Token API de AudD") }, singleLine = true, modifier = Modifier.fillMaxWidth())

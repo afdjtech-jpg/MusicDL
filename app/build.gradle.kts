@@ -12,8 +12,8 @@ android {
         applicationId = "com.personal.musicdl"
         minSdk = 29          // Android 10+: guardado en Música/Películas sin permisos extra
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "4.0"
         // Python + ffmpeg pesan mucho por arquitectura; casi todos los móviles actuales son arm64
         ndk { abiFilters += listOf("arm64-v8a") }
     }

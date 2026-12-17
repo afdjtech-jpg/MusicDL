@@ -37,6 +37,10 @@ class RecognizeActivity : ComponentActivity() {
     }
 
     private fun askProjection() {
+        // Modo micrófono directo: sin el diálogo de "compartir pantalla"
+        if (intent.getBooleanExtra(EXTRA_FORCE_INTERNAL, false).not() && Prefs(this).quickMode == 1) {
+            start(Activity.RESULT_CANCELED, null); return
+        }
         val mpm = getSystemService(MediaProjectionManager::class.java)
         projectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
@@ -48,4 +52,6 @@ class RecognizeActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, i)
         finish()
     }
+
+    companion object { const val EXTRA_FORCE_INTERNAL = "force_internal" }
 }

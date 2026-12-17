@@ -77,4 +77,18 @@ class Prefs(context: Context) {
     var coverVersion: Int
         get() = p.getInt("cover_v", 0)
         set(v) = p.edit().putInt("cover_v", v).apply()
+
+    /** 0 = menú simplificado (iconos), 1 = detallado */
+    var menuStyle: Int
+        get() = p.getInt("menu_style", 0)
+        set(v) = p.edit().putInt("menu_style", v).apply()
+
+    var dropAnimation: Boolean
+        get() = p.getBoolean("drop_anim", true)
+        set(v) = p.edit().putBoolean("drop_anim", v).apply()
+
+    /** Mosaico/widget: 0 = audio interno (Android pide permiso), 1 = micrófono directo (sin diálogo) */
+    var quickMode: Int
+        get() = p.getInt("quick_mode", 0)
+        set(v) = p.edit().putInt("quick_mode", v).apply()
 }

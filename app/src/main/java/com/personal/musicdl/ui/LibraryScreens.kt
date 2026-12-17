@@ -50,28 +50,55 @@ class Actions(
     val editCategory: (String?) -> Unit,   // null = crear nueva
 )
 
-/** Opciones del menú semicircular de una canción. */
-fun songOptions(a: Actions, song: Song, category: String? = null): List<RadialOption> {
+/** Datos del archivo para el menú detallado. */
+fun songInfo(song: Song): List<MenuInfo> = buildList {
+    add(MenuInfo("Duración", song.durationText))
+    add(MenuInfo("Formato", song.fileName.substringAfterLast('.', "?").uppercase()))
+    add(MenuInfo("Tamaño", "%.1f MB".format(song.size / 1_048_576.0)))
+    if (song.durationMs > 0) add(MenuInfo("Bitrate aprox.", "${(song.size * 8 / (song.durationMs / 1000.0) / 1000).toInt()} kbps"))
+    if (song.year > 0) add(MenuInfo("Año", song.year.toString()))
+    add(MenuInfo("Añadida", java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(song.dateAdded * 1000))))
+    add(MenuInfo("Carpeta", song.folder))
+    add(MenuInfo("Archivo", song.fileName))
+}
+
+/** Opciones del menú de una canción. */
+fun songOptions(a: Actions, song: Song, category: String? = null): List<MenuOption> {
     val vm = a.vm
     val fav = song.id.toString() in vm.favorites
+    val cats = vm.categories.filterValues { song.id in it }.keys
     return buildList {
-        add(RadialOption("Reproducir siguiente", Icons.Rounded.QueuePlayNext) { vm.player.playNext(song); vm.toast("Se reproducirá a continuación") })
-        add(RadialOption("Añadir a la cola", Icons.Rounded.AddToQueue) { vm.player.addToQueue(song); vm.toast("Añadida a la cola") })
-        add(RadialOption(if (fav) "Quitar de favoritos" else "Favorito", if (fav) Icons.Rounded.HeartBroken else Icons.Rounded.Favorite) { vm.toggleFavorite(song.id) })
-        if (category != null) add(RadialOption("Quitar de \"$category\"", Icons.Rounded.RemoveCircleOutline) { vm.removeFromCategory(category, song.id) })
-        else add(RadialOption("Categorías", Icons.Rounded.Label) { a.pickCategory(song) })
-        add(RadialOption("Ir al artista", Icons.Rounded.Person) { a.openArtist(song.artist) })
-        add(RadialOption("Ver en YouTube", Icons.Rounded.SmartDisplay) { a.goOnline("${song.artist} - ${song.title}") })
-        add(RadialOption("Compartir", Icons.Rounded.Share) { a.share(song) })
-        add(RadialOption("Eliminar", Icons.Rounded.DeleteOutline, danger = true) { a.delete(song) })
+        add(MenuOption("Ir al álbum", Icons.Rounded.Album, "Álbum", detail = song.album) {
+            a.openList(song.album) { vm.songs.filter { it.album == song.album } }
+        })
+        add(MenuOption("Ir al artista", Icons.Rounded.Person, "Artista", detail = song.artist) { a.openArtist(song.artist) })
+        add(MenuOption("Ir a la carpeta", Icons.Rounded.Folder, "Carpeta", detail = song.folder.trimEnd('/').substringAfterLast('/')) {
+            a.openList(song.folder.trimEnd('/').substringAfterLast('/')) { vm.folders[song.folder].orEmpty() }
+        })
+        if (category != null) add(MenuOption("Quitar de \"$category\"", Icons.Rounded.RemoveCircleOutline, "Quitar") { vm.removeFromCategory(category, song.id) })
+        add(MenuOption("Categorías", Icons.Rounded.Label, "Categoría",
+            detail = if (cats.isEmpty()) "Sin categoría" else cats.joinToString(", ")) { a.pickCategory(song) })
+        add(MenuOption(if (fav) "Quitar de favoritos" else "Añadir a favoritos", if (fav) Icons.Rounded.HeartBroken else Icons.Rounded.Favorite,
+            if (fav) "No favorito" else "Favorito") { vm.toggleFavorite(song.id) })
+        add(MenuOption("Ver en YouTube", Icons.Rounded.SmartDisplay, "YouTube", detail = "${song.artist} - ${song.title}") {
+            a.goOnline("${song.artist} - ${song.title}")
+        })
+        add(MenuOption("Compartir archivo", Icons.Rounded.Share, "Compartir") { a.share(song) })
+        add(MenuOption("Eliminar del dispositivo", Icons.Rounded.DeleteOutline, "Eliminar", danger = true) { a.delete(song) })
+        add(MenuOption("Reproducir a continuación", Icons.Rounded.QueuePlayNext, "Siguiente", quick = true) {
+            vm.player.playNext(song); vm.toast("Se reproducirá a continuación")
+        })
+        add(MenuOption("Reproducir al final", Icons.Rounded.AddToQueue, "Al final", quick = true) {
+            vm.player.addToQueue(song); vm.toast("Añadida al final de la cola")
+        })
     }
 }
 
 /** Opciones para un grupo de canciones (carpeta, artista, categoría). */
-fun groupOptions(a: Actions, songs: () -> List<Song>, extra: List<RadialOption> = emptyList()): List<RadialOption> = listOf(
-    RadialOption("Reproducir", Icons.Rounded.PlayArrow) { a.vm.play(songs(), 0) },
-    RadialOption("Aleatorio", Icons.Rounded.Shuffle) { songs().let { l -> a.vm.play(l, l.indices.randomOrNull() ?: 0, true) } },
-    RadialOption("Añadir a la cola", Icons.Rounded.AddToQueue) { songs().forEach { a.vm.player.addToQueue(it) }; a.vm.toast("Añadidas a la cola") },
+fun groupOptions(a: Actions, songs: () -> List<Song>, extra: List<MenuOption> = emptyList()): List<MenuOption> = listOf(
+    MenuOption("Reproducir", Icons.Rounded.PlayArrow, "Reproducir") { a.vm.play(songs(), 0) },
+    MenuOption("Aleatorio", Icons.Rounded.Shuffle, "Aleatorio") { songs().let { l -> a.vm.play(l, l.indices.randomOrNull() ?: 0, true) } },
+    MenuOption("Añadir a la cola", Icons.Rounded.AddToQueue, "A la cola") { songs().forEach { a.vm.player.addToQueue(it) }; a.vm.toast("Añadidas a la cola") },
 ) + extra
 
 @Composable
@@ -86,6 +113,7 @@ fun SongList(a: Actions, songs: List<Song>, category: String? = null, header: @C
                 favorite = s.id.toString() in vm.favorites,
                 onClick = { vm.play(songs, i) },
                 onFavorite = { vm.toggleFavorite(s.id) },
+                info = { songInfo(s) },
                 options = { songOptions(a, s, category) },
             )
         }
@@ -187,7 +215,7 @@ fun SongCarousel(a: Actions, songs: List<Song>, onClick: (Int) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
             Column(Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(Pal.Card)
-                .radialMenu(s.id, s.title) { songOptions(a, s) }.clickable { onClick(i) }) {
+                .longPressMenu(s.id, s.title, s, info = { songInfo(s) }) { songOptions(a, s) }.clickable { onClick(i) }) {
                 SongArtImage(s, Modifier.size(140.dp), RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 Column(Modifier.padding(10.dp)) {
                     Text(s.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -264,7 +292,7 @@ fun ArtistsScreen(a: Actions) {
             items(names, key = { it }) { name ->
                 val list = vm.artists[name].orEmpty()
                 Column(
-                    Modifier.radialMenu(name, name) { groupOptions(a, { vm.artists[name].orEmpty() }) }.clickable { a.openArtist(name) },
+                    Modifier.longPressMenu(name, name, subtitle = "${vm.artists[name].orEmpty().size} pistas") { groupOptions(a, { vm.artists[name].orEmpty() }) }.clickable { a.openArtist(name) },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     SongArtImage(list.firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f), CircleShape)
@@ -299,7 +327,7 @@ fun ListsScreen(a: Actions) {
                     Surface(
                         onClick = { a.openList(c.title, c.songs) },
                         color = Pal.tint(cards.indexOf(c)), shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f).radialMenu(c.title, c.title) { groupOptions(a, c.songs) }
+                        modifier = Modifier.weight(1f).longPressMenu(c.title, c.title) { groupOptions(a, c.songs) }
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(c.icon, null, tint = Pal.Mauve)
@@ -336,10 +364,10 @@ fun ListsScreen(a: Actions) {
                 onClick = { a.openCategory(name) },
                 color = Pal.Card, shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-                    .radialMenu("cat_$name", name) {
+                    .longPressMenu("cat_$name", name, subtitle = "Categoría") {
                         groupOptions(a, { vm.categorySongs(name) }, listOf(
-                            RadialOption("Renombrar", Icons.Rounded.Edit) { a.editCategory(name) },
-                            RadialOption("Borrar categoría", Icons.Rounded.DeleteOutline, danger = true) { vm.deleteCategory(name) },
+                            MenuOption("Renombrar", Icons.Rounded.Edit, "Renombrar") { a.editCategory(name) },
+                            MenuOption("Borrar categoría", Icons.Rounded.DeleteOutline, "Borrar", danger = true) { vm.deleteCategory(name) },
                         ))
                     }
             ) {
@@ -397,9 +425,9 @@ fun FoldersScreen(a: Actions) {
                     trailingContent = { Switch(checked = on, onCheckedChange = { vm.toggleFolder(folder) }) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier
-                        .radialMenu(folder, folder) {
+                        .longPressMenu(folder, folder.trimEnd('/').substringAfterLast('/'), subtitle = folder) {
                             groupOptions(a, { vm.folders[folder].orEmpty() }, listOf(
-                                RadialOption(if (on) "Ocultar carpeta" else "Mostrar carpeta", if (on) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility) { vm.toggleFolder(folder) }
+                                MenuOption(if (on) "Ocultar carpeta" else "Mostrar carpeta", if (on) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (on) "Ocultar" else "Mostrar") { vm.toggleFolder(folder) }
                             ))
                         }
                         .clickable(enabled = on) {

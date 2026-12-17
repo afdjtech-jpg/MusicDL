@@ -50,8 +50,10 @@ fun OnlineScreen(a: Actions, onDownload: (Video) -> Unit) {
     val vm = a.vm
     val focus = LocalFocusManager.current
     var tab by remember { mutableIntStateOf(0) }
+    var showBatch by remember { mutableStateOf(false) }
     val active = vm.downloads.count { it.state == DownloadTask.State.RUNNING || it.state == DownloadTask.State.QUEUED }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("YouTube") {
             IconButton(onClick = a.settings) { Icon(Icons.Rounded.Tune, "Ajustes") }
@@ -92,9 +94,92 @@ fun OnlineScreen(a: Actions, onDownload: (Video) -> Unit) {
         if (tab == 1) DownloadsList(vm)
         else if (vm.results.isEmpty() && !vm.searching) SearchSuggestions(vm, a)
         else LazyColumn(contentPadding = PaddingValues(bottom = 170.dp)) {
-            items(vm.results, key = { it.id }) { v -> VideoCard(v, onOpen = { vm.openVideo(v) }, onDownload = { onDownload(v) }) }
+            items(vm.results, key = { it.id }) { v ->
+                VideoCard(v, onOpen = { vm.openVideo(v) }, onDownload = { onDownload(v) },
+                    inList = vm.inBatch(v.id), onToggleList = { vm.toggleBatch(v) })
+            }
         }
     }
+    // Barra flotante de la lista de descarga
+    if (vm.batch.isNotEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Surface(
+            onClick = { showBatch = true }, shape = RoundedCornerShape(50), color = Pal.Ember2,
+            modifier = Modifier.padding(bottom = 170.dp)
+        ) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PlaylistAddCheck, null, tint = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text("Lista de descarga (${vm.batch.size}) · Revisar", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    if (showBatch) BatchSheet(vm) { showBatch = false }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BatchSheet(vm: MainViewModel, onClose: () -> Unit) {
+    LaunchedEffect(vm.batch.size) { vm.loadBatchInfo() }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Pal.Surface) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Lista de descarga", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.clearBatch(); onClose() }) { Text("Vaciar") }
+            }
+            val loading = vm.batch.any { it.loading }
+            Text(
+                if (loading) "Comprobando calidades disponibles…" else "Formato para todas (solo los que tienen todas):",
+                style = MaterialTheme.typography.bodySmall, color = Pal.TextDim
+            )
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Pal.Ember2)
+            FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                vm.commonFormats.forEach { f ->
+                    Pill(f.shortLabel(), if (f.isVideo) Icons.Rounded.Movie else Icons.Rounded.MusicNote, vm.batchFormat == f) { vm.batchFormat = f }
+                }
+            }
+            Text("Toca la calidad de una canción para cambiarla solo a ella.", style = MaterialTheme.typography.bodySmall, color = Pal.TextDim)
+            LazyColumn(Modifier.heightIn(max = 380.dp).padding(vertical = 8.dp)) {
+                items(vm.batch.toList(), key = { it.video.id }) { item ->
+                    var open by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(item.video.thumb, null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(80.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.video.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box {
+                                val f = item.override ?: vm.batchFormat
+                                Text(
+                                    (if (item.override != null) "★ " else "") + f.shortLabel() +
+                                        (if (item.loading) " · comprobando…" else if (item.failed) " · sin info" else "") + "  ▾",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (item.override != null) Pal.Ember2 else Pal.Mauve,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(vertical = 4.dp)
+                                )
+                                DropdownMenu(open, { open = false }) {
+                                    DropdownMenuItem(text = { Text("Igual que todas") }, onClick = { item.override = null; open = false })
+                                    item.formats().forEach { opt ->
+                                        DropdownMenuItem(text = { Text(opt.label) }, onClick = { item.override = opt; open = false })
+                                    }
+                                }
+                            }
+                        }
+                        IconButton(onClick = { vm.toggleBatch(item.video) }) { Icon(Icons.Rounded.Close, "Quitar") }
+                    }
+                }
+            }
+            Button(onClick = { vm.downloadBatch(); onClose() }, enabled = vm.batch.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("Descargar todo (${vm.batch.size})")
+            }
+        }
+    }
+}
+
+fun Format.shortLabel(): String = when (this) {
+    Format.MP3 -> "MP3"
+    Format.M4A -> "M4A"
+    else -> "MP4 ${height}p"
 }
 
 @kotlin.OptIn(ExperimentalLayoutApi::class)
@@ -130,7 +215,7 @@ private fun SearchSuggestions(vm: MainViewModel, a: Actions) {
 }
 
 @Composable
-fun VideoCard(v: Video, onOpen: () -> Unit, onDownload: () -> Unit) {
+fun VideoCard(v: Video, onOpen: () -> Unit, onDownload: () -> Unit, inList: Boolean = false, onToggleList: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Pal.Card)) {
             AsyncImage(v.thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -153,6 +238,12 @@ fun VideoCard(v: Video, onOpen: () -> Unit, onDownload: () -> Unit) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(v.channel, v.viewsText).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = Pal.TextDim, maxLines = 1)
+            }
+            if (onToggleList != null) IconButton(onClick = onToggleList) {
+                Icon(
+                    if (inList) Icons.Rounded.PlaylistAddCheck else Icons.Rounded.PlaylistAdd, "Lista de descarga",
+                    tint = if (inList) Pal.Ember2 else Pal.TextDim
+                )
             }
             IconButton(onClick = onDownload) { Icon(Icons.Rounded.Download, "Descargar", tint = Pal.Mauve) }
         }
@@ -315,6 +406,7 @@ fun VideoScreen(vm: MainViewModel, onDownload: (Video) -> Unit, onClose: () -> U
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { Pill("Descargar", Icons.Rounded.Download, true) { onDownload(v) } }
+                        item { Pill(if (vm.inBatch(v.id)) "En la lista" else "A la lista", Icons.Rounded.PlaylistAdd, vm.inBatch(v.id)) { vm.toggleBatch(v) } }
                         item { Pill("Solo audio", Icons.Rounded.Headphones, s.audioOnly) { s.toggleAudioOnly() } }
                         item { Pill("Repetir", Icons.Rounded.Repeat, s.loop) { s.toggleLoop() } }
                         item {
@@ -346,7 +438,9 @@ fun VideoScreen(vm: MainViewModel, onDownload: (Video) -> Unit, onClose: () -> U
                 val others = vm.results.filter { it.id != v.id }
                 if (others.isNotEmpty()) {
                     item { Text("Más resultados", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp)) }
-                    items(others, key = { "o" + it.id }) { o -> VideoCard(o, onOpen = { vm.openVideo(o) }, onDownload = { onDownload(o) }) }
+                    items(others, key = { "o" + it.id }) { o ->
+                        VideoCard(o, onOpen = { vm.openVideo(o) }, onDownload = { onDownload(o) }, inList = vm.inBatch(o.id), onToggleList = { vm.toggleBatch(o) })
+                    }
                 }
             }
         }

@@ -60,7 +60,14 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
     var settings by remember { mutableStateOf(false) }
     var formatFor by remember { mutableStateOf<Video?>(null) }
     val snack = remember { SnackbarHostState() }
-    val radial = remember { RadialMenuState() }
+    val itemMenu = remember { ItemMenuState() }
+    var splash by remember { mutableStateOf<Song?>(null) }
+    var lastSongId by remember { mutableStateOf<Long?>(-1L) }
+    LaunchedEffect(vm.player.currentId) {
+        val id = vm.player.currentId
+        if (lastSongId != -1L && id != null && id != lastSongId && vm.dropAnimation) splash = vm.song(id)
+        lastSongId = id
+    }
     var catPickerFor by remember { mutableStateOf<Song?>(null) }
     var catEdit by remember { mutableStateOf<String?>(null) }   // "" = nueva
     SideEffect {
@@ -117,7 +124,10 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         pickCategory = { catPickerFor = it },
         openCategory = { details.add(Detail.Category(it)) },
         editCategory = { catEdit = it ?: "" },
-        recognizePhone = { ctx.startActivity(Intent(ctx, com.personal.musicdl.RecognizeActivity::class.java)) },
+        recognizePhone = {
+            ctx.startActivity(Intent(ctx, com.personal.musicdl.RecognizeActivity::class.java)
+                .putExtra(com.personal.musicdl.RecognizeActivity.EXTRA_FORCE_INTERNAL, true))
+        },
     )
 
     // En modo ventana flotante solo se ve el vídeo
@@ -135,7 +145,7 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         }
     }
 
-    CompositionLocalProvider(LocalRadial provides radial) {
+    CompositionLocalProvider(LocalItemMenu provides itemMenu) {
     Box(Modifier.fillMaxSize().background(Pal.Black)) {
         Scaffold(
             containerColor = Pal.Black,
@@ -185,7 +195,8 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         AnimatedVisibility(vm.videoOpen != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             VideoScreen(vm, onDownload = { formatFor = it }, onClose = vm::closeVideo)
         }
-        RadialMenuHost(radial)
+        splash?.let { DropSplash(it) { splash = null } }
+        ItemMenuHost(itemMenu, detailed = vm.menuStyle == 1)
     }
     }
 

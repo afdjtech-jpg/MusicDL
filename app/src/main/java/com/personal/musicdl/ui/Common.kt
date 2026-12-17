@@ -110,7 +110,7 @@ fun RoundIconButton(icon: ImageVector, desc: String?, size: Dp = 44.dp, tint: Co
     }
 }
 
-/** Fila de canción: portada, título, artista, álbum, duración, favorito y menú radial (pulsación larga o ⋮). */
+/** Fila de canción: portada, título, artista, álbum, duración, favorito y menú (pulsación larga o ⋮). */
 @Composable
 fun SongRow(
     song: Song,
@@ -118,16 +118,16 @@ fun SongRow(
     favorite: Boolean,
     onClick: () -> Unit,
     onFavorite: () -> Unit,
-    options: () -> List<RadialOption>,
+    info: () -> List<MenuInfo>,
+    options: () -> List<MenuOption>,
 ) {
-    val radial = LocalRadial.current
-    var dots by remember { mutableStateOf(Offset.Zero) }
+    val menu = LocalItemMenu.current
     Box(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (playing) Pal.Playing else androidx.compose.ui.graphics.SolidColor(Pal.Surface))
-            .radialMenu(song.id, song.title, options)
+            .longPressMenu(song.id, song.title, song, info = info, options = options)
             .clickable(onClick = onClick)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,12 +148,9 @@ fun SongRow(
                     )
                 }
             }
-            IconButton(
-                onClick = { radial.open(dots, song.title, options(), drag = false) },
-                modifier = Modifier.onGloballyPositioned { c ->
-                    dots = c.positionInRoot() + Offset(c.size.width / 2f, c.size.height / 2f)
-                }
-            ) { Icon(Icons.Rounded.MoreVert, "Más", tint = Pal.TextDim) }
+            IconButton(onClick = { menu.open(song.title, options(), song, info = info()) }) {
+                Icon(Icons.Rounded.MoreVert, "Más", tint = Pal.TextDim)
+            }
         }
     }
 }

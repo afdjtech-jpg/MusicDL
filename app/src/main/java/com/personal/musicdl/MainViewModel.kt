@@ -23,6 +23,16 @@ class DownloadTask(val id: Int, val video: Video, val format: Format) {
     enum class State { QUEUED, RUNNING, DONE, FAILED, CANCELED }
 }
 
+/** Elemento de la lista de descarga múltiple. */
+class BatchItem(val video: Video) {
+    var heights by mutableStateOf<List<Int>?>(null)   // calidades disponibles (null = aún no se sabe)
+    var loading by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var override by mutableStateOf<Format?>(null)      // calidad individual (null = la común)
+
+    fun formats(): List<Format> = Format.entries.filter { f -> f.height == null || heights == null || f.height!! in heights!! }
+}
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val prefs = Prefs(app)
@@ -134,6 +144,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Pestaña que la actividad pide abrir (p. ej. al tocar la notificación de una canción reconocida). */
     var openTabRequest by mutableStateOf<Int?>(null)
+
+    // ---------- Preferencias de interfaz ----------
+    var menuStyle by mutableStateOf(prefs.menuStyle); private set
+    fun setMenuStyle(v: Int) { menuStyle = v; prefs.menuStyle = v }
+    var dropAnimation by mutableStateOf(prefs.dropAnimation); private set
+    fun setDropAnimation(v: Boolean) { dropAnimation = v; prefs.dropAnimation = v }
+    var quickMode by mutableStateOf(prefs.quickMode); private set
+    fun setQuickMode(v: Int) { quickMode = v; prefs.quickMode = v }
 
     // ---------- Tema ----------
     var themeMode by mutableStateOf(prefs.themeMode); private set
@@ -260,22 +278,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var videoJob: Job? = null
 
     fun openVideo(v: Video, url: String = v.url) {
+        // Un doble toque no debe cancelar la carga en curso del mismo vídeo
+        if (videoOpen?.id == v.id && (videoLoading || video.info?.video?.id == v.id)) return
         player.pause()
         video.stop()
         videoOpen = v
         videoJob?.cancel()
-        videoJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             videoLoading = true
             try {
+                if (!ytReady) {
+                    while (!ytReady && !ytStatus.startsWith("Error")) kotlinx.coroutines.delay(300)
+                }
                 val info = downloader.streamInfo(url)
                 videoOpen = info.video
                 video.load(info)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e   // se abrió otro vídeo o se cerró: no es un error
             } catch (e: Exception) {
-                toast("No se pudo abrir el vídeo: ${e.message?.take(160)}")
+                toast("No se pudo abrir el vídeo: ${e.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(160)}")
             } finally {
-                videoLoading = false
+                if (videoJob == coroutineContext[Job]) videoLoading = false
             }
         }
+        videoJob = job
     }
 
     fun closeVideo() {
@@ -331,6 +357,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         t.state = DownloadTask.State.CANCELED
         t.line = "Cancelada"
         if (wasRunning) downloader.cancel("dl-${t.id}")
+    }
+
+    // ---------- Lista de descarga múltiple ----------
+    val batch = mutableStateListOf<BatchItem>()
+    var batchFormat by mutableStateOf(Format.MP3)
+    private val infoLimit = kotlinx.coroutines.sync.Semaphore(3)
+
+    fun inBatch(id: String) = batch.any { it.video.id == id }
+
+    fun toggleBatch(v: Video) {
+        val i = batch.indexOfFirst { it.video.id == v.id }
+        if (i >= 0) batch.removeAt(i) else { batch.add(BatchItem(v)); toast("Añadida a la lista (${batch.size})") }
+    }
+
+    fun clearBatch() = batch.clear()
+
+    /** Consulta las calidades disponibles de cada vídeo de la lista (3 a la vez). */
+    fun loadBatchInfo() {
+        batch.filter { it.heights == null && !it.loading }.forEach { item ->
+            item.loading = true; item.failed = false
+            viewModelScope.launch {
+                try {
+                    infoLimit.acquire()
+                    try { item.heights = downloader.streamInfo(item.video.url).heights } finally { infoLimit.release() }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                } catch (e: Exception) { item.failed = true
+                } finally { item.loading = false }
+            }
+        }
+    }
+
+    /** Formatos que tienen TODOS los vídeos de la lista. */
+    val commonFormats by derivedStateOf {
+        Format.entries.filter { f -> f.height == null || batch.all { it.heights == null || f.height!! in it.heights!! } }
+    }
+
+    fun downloadBatch() {
+        val common = batchFormat.takeIf { it in commonFormats } ?: Format.MP3
+        batch.forEach { download(it.video, it.override ?: common) }
+        toast("${batch.size} descargas en cola")
+        batch.clear()
     }
 
     fun clearFinished() { downloads.removeAll { it.state != DownloadTask.State.RUNNING && it.state != DownloadTask.State.QUEUED } }

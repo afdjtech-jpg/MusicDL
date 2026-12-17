@@ -90,6 +90,9 @@ enum class Format(val label: String, val isVideo: Boolean, val ext: String) {
     MP4_480("MP4 · 480p", true, "mp4"),
     MP4_360("MP4 · 360p", true, "mp4");
 
+    /** Altura de vídeo de este formato (null si es audio). */
+    val height: Int? get() = if (isVideo) name.substringAfter('_').toInt() else null
+
     fun applyTo(r: YoutubeDLRequest) {
         when (this) {
             MP3 -> r.addOption("-f", "bestaudio/best")
