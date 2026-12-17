@@ -17,42 +17,101 @@ data class Video(
     val title: String,
     val channel: String,
     val durationSec: Int,
+    val views: Long = 0,
 ) {
     val url get() = "https://www.youtube.com/watch?v=$id"
-    val thumb get() = "https://i.ytimg.com/vi/$id/mqdefault.jpg"
-    val durationText get() = if (durationSec <= 0) "" else "%d:%02d".format(durationSec / 60, durationSec % 60)
+    val thumb get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+    val durationText get() = if (durationSec <= 0) "" else formatDuration(durationSec * 1000L)
+    val viewsText get() = formatCount(views)
+}
+
+fun formatCount(n: Long): String = when {
+    n <= 0 -> ""
+    n >= 1_000_000_000 -> "%.1f mil M vistas".format(n / 1e9)
+    n >= 1_000_000 -> "%.1f M vistas".format(n / 1e6)
+    n >= 1_000 -> "%d k vistas".format(n / 1000)
+    else -> "$n vistas"
+}
+
+/** Un formato de YouTube (pista de vídeo o de audio) obtenido con yt-dlp -J. */
+data class StreamFormat(
+    val url: String,
+    val height: Int,
+    val ext: String,
+    val vcodec: String,
+    val acodec: String,
+    val bitrate: Double,
+    val headers: Map<String, String>,
+) {
+    val hasVideo get() = vcodec != "none" && vcodec.isNotBlank()
+    val hasAudio get() = acodec != "none" && acodec.isNotBlank()
+}
+
+/** Información completa de un vídeo para reproducirlo en la app. */
+data class StreamInfo(
+    val video: Video,
+    val description: String,
+    val likes: Long,
+    val uploadDate: String,
+    val formats: List<StreamFormat>,
+) {
+    /** Alturas de vídeo disponibles (p. ej. 1080, 720, 480, 360). */
+    val heights: List<Int> get() = formats.filter { it.hasVideo }.map { it.height }.filter { it > 0 }.distinct().sortedDescending()
+
+    /** Elige vídeo (sin audio) ≤ maxHeight, preferiendo H.264/MP4, y el mejor audio M4A. */
+    fun pick(maxHeight: Int): Pair<StreamFormat, StreamFormat?>? {
+        val videoOnly = formats.filter { it.hasVideo && !it.hasAudio && it.height in 1..maxHeight && !it.url.contains(".m3u8") }
+        val v = videoOnly.sortedWith(
+            compareByDescending<StreamFormat> { it.height }
+                .thenByDescending { it.vcodec.startsWith("avc") }
+                .thenByDescending { it.bitrate }
+        ).firstOrNull()
+        val a = formats.filter { it.hasAudio && !it.hasVideo && !it.url.contains(".m3u8") }
+            .sortedWith(compareByDescending<StreamFormat> { it.ext == "m4a" }.thenByDescending { it.bitrate })
+            .firstOrNull()
+        if (v != null && a != null) return v to a
+        // Alternativa: formato progresivo con audio y vídeo juntos
+        val muxed = formats.filter { it.hasVideo && it.hasAudio && it.height <= maxHeight && !it.url.contains(".m3u8") }
+            .maxByOrNull { it.height } ?: return null
+        return muxed to null
+    }
+
+    fun bestAudio(): StreamFormat? = formats.filter { it.hasAudio && !it.hasVideo && !it.url.contains(".m3u8") }
+        .sortedWith(compareByDescending<StreamFormat> { it.ext == "m4a" }.thenByDescending { it.bitrate })
+        .firstOrNull()
 }
 
 /** Formatos reales disponibles ("mp5" no existe; para vídeo el estándar es MP4). */
 enum class Format(val label: String, val isVideo: Boolean, val ext: String) {
-    MP3("MP3 · audio (máx. calidad)", false, "mp3"),
-    M4A("M4A · audio AAC (sin recodificar)", false, "m4a"),
-    MP4_1080("MP4 · vídeo 1080p", true, "mp4"),
-    MP4_720("MP4 · vídeo 720p", true, "mp4"),
-    MP4_480("MP4 · vídeo 480p", true, "mp4"),
-    MP4_360("MP4 · vídeo 360p", true, "mp4");
+    MP3("MP3 · audio 320 kbps", false, "mp3"),
+    M4A("M4A · audio AAC original", false, "m4a"),
+    MP4_1080("MP4 · 1080p Full HD", true, "mp4"),
+    MP4_720("MP4 · 720p HD", true, "mp4"),
+    MP4_480("MP4 · 480p", true, "mp4"),
+    MP4_360("MP4 · 360p", true, "mp4");
 
     fun applyTo(r: YoutubeDLRequest) {
         when (this) {
             MP3 -> r.addOption("-f", "bestaudio/best")
                 .addOption("-x").addOption("--audio-format", "mp3").addOption("--audio-quality", "0")
-                .addOption("--embed-metadata")
+                .addOption("--embed-thumbnail").addOption("--convert-thumbnails", "jpg")
             M4A -> r.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
                 .addOption("-x").addOption("--audio-format", "m4a")
-                .addOption("--embed-metadata")
             else -> {
                 val h = name.substringAfter('_')
                 r.addOption(
                     "-f",
                     "bv*[height<=$h][ext=mp4]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/b"
                 ).addOption("--merge-output-format", "mp4")
-                    .addOption("--embed-metadata")
             }
         }
+        r.addOption("--embed-metadata")
+        // "Artista - Título" en el nombre del vídeo → etiquetas artista/título
+        r.addOption("--parse-metadata", "title:(?P<artist>.+?) - (?P<title>.+)")
     }
 }
 
-/** Búsqueda y descarga usando yt-dlp + ffmpeg embebidos (youtubedl-android). */
+/** Búsqueda, reproducción y descarga usando yt-dlp + ffmpeg embebidos (youtubedl-android). */
 class Downloader(private val context: Context) {
 
     private val ydl = YoutubeDL.getInstance()
@@ -66,12 +125,13 @@ class Downloader(private val context: Context) {
     /** yt-dlp se rompe a menudo cuando YouTube cambia; actualizarlo suele arreglarlo. */
     suspend fun update(): String = withContext(Dispatchers.IO) {
         val status = ydl.updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
-        "${status?.name ?: "?"} · yt-dlp ${ydl.versionName(context) ?: ""}"
+        val msg = if (status == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "ya estaba al día" else "actualizado"
+        "$msg · yt-dlp ${ydl.versionName(context) ?: ""}"
     }
 
     suspend fun version(): String? = withContext(Dispatchers.IO) { ydl.versionName(context) }
 
-    suspend fun search(query: String, max: Int = 10): List<Video> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, max: Int = 20): List<Video> = withContext(Dispatchers.IO) {
         val req = YoutubeDLRequest("ytsearch$max:$query")
             .addOption("--flat-playlist")
             .addOption("-J")
@@ -80,19 +140,57 @@ class Downloader(private val context: Context) {
         (0 until entries.length()).mapNotNull { i ->
             val e = entries.optJSONObject(i) ?: return@mapNotNull null
             val id = e.optString("id").ifBlank { return@mapNotNull null }
+            if (e.optString("ie_key").let { it.isNotBlank() && it != "Youtube" }) return@mapNotNull null
             Video(
                 id = id,
                 title = e.optString("title"),
                 channel = e.optString("channel").ifBlank { e.optString("uploader") },
                 durationSec = e.optDouble("duration", 0.0).toInt(),
+                views = e.optLong("view_count", 0),
             )
         }.distinctBy { it.id }
     }
 
-    /** Obtiene título/canal de un enlace directo de YouTube. */
-    suspend fun info(url: String): Video = withContext(Dispatchers.IO) {
-        val i = ydl.getInfo(YoutubeDLRequest(url).addOption("--no-playlist"))
-        Video(i.id ?: url, i.title ?: url, i.uploader ?: "", i.duration)
+    /** Obtiene la información completa y las URLs de reproducción de un vídeo. */
+    suspend fun streamInfo(url: String): StreamInfo = withContext(Dispatchers.IO) {
+        val req = YoutubeDLRequest(url).addOption("--no-playlist").addOption("-J")
+        val j = JSONObject(ydl.execute(req).out)
+        val fmts = j.optJSONArray("formats")
+        val list = ArrayList<StreamFormat>()
+        if (fmts != null) for (i in 0 until fmts.length()) {
+            val f = fmts.optJSONObject(i) ?: continue
+            val u = f.optString("url")
+            if (u.isBlank()) continue
+            val proto = f.optString("protocol")
+            if (proto.isNotBlank() && !proto.startsWith("http")) continue
+            val hdr = f.optJSONObject("http_headers")
+            val headers = hdr?.keys()?.asSequence()?.associateWith { hdr.optString(it) } ?: emptyMap()
+            list += StreamFormat(
+                url = u,
+                height = f.optInt("height", 0),
+                ext = f.optString("ext"),
+                vcodec = f.optString("vcodec", "none"),
+                acodec = f.optString("acodec", "none"),
+                bitrate = f.optDouble("tbr", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+                headers = headers,
+            )
+        }
+        val id = j.optString("id")
+        StreamInfo(
+            video = Video(
+                id = id,
+                title = j.optString("title"),
+                channel = j.optString("channel").ifBlank { j.optString("uploader") },
+                durationSec = j.optDouble("duration", 0.0).toInt(),
+                views = j.optLong("view_count", 0),
+            ),
+            description = j.optString("description"),
+            likes = j.optLong("like_count", 0),
+            uploadDate = j.optString("upload_date").let {
+                if (it.length == 8) "${it.substring(6)}/${it.substring(4, 6)}/${it.substring(0, 4)}" else ""
+            },
+            formats = list,
+        )
     }
 
     /**
@@ -111,15 +209,22 @@ class Downloader(private val context: Context) {
             .addOption("--no-mtime")
             .addOption("-o", dir.absolutePath + "/%(title).150B.%(ext)s")
         format.applyTo(req)
-        ydl.execute(req, processId, false) { progress, _, line -> onProgress(progress, line) }
+        val failure = try {
+            ydl.execute(req, processId, false) { progress, _, line -> onProgress(progress, line) }
+            null
+        } catch (e: YoutubeDL.CanceledException) {
+            throw e
+        } catch (e: Exception) {
+            e // p. ej. falló solo la portada: si el archivo existe, lo guardamos igual
+        }
 
         val file = dir.listFiles()
             ?.filter { it.isFile && it.extension.equals(format.ext, true) }
-            ?.maxByOrNull { it.lastModified() }
-            ?: dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.length() }
-            ?: error("yt-dlp no generó ningún archivo")
+            ?.maxByOrNull { it.length() }
+            ?: dir.listFiles()?.filter { it.isFile && it.extension !in setOf("jpg", "webp", "png", "part") }?.maxByOrNull { it.length() }
+            ?: throw (failure ?: IllegalStateException("yt-dlp no generó ningún archivo"))
         saveToMediaStore(file, format.isVideo)
-        file.delete()
+        dir.deleteRecursively()
         file.name
     }
 

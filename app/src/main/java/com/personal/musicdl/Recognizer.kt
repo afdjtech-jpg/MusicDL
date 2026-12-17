@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-data class Song(
+data class RecognizedSong(
     val title: String,
     val artist: String,
     val album: String?,
@@ -59,7 +59,7 @@ class Recognizer(private val context: Context) {
     }
 
     /** Devuelve la canción, o null si AudD no la reconoce. Lanza excepción si hay error de API/red. */
-    suspend fun identify(sample: File, apiToken: String): Song? = withContext(Dispatchers.IO) {
+    suspend fun identify(sample: File, apiToken: String): RecognizedSong? = withContext(Dispatchers.IO) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("api_token", apiToken)
             .addFormDataPart("return", "spotify,apple_music")
@@ -77,7 +77,7 @@ class Recognizer(private val context: Context) {
             ?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
             ?: r.optJSONObject("apple_music")?.optJSONObject("artwork")?.optString("url")
                 ?.replace("{w}", "300")?.replace("{h}", "300")
-        Song(
+        RecognizedSong(
             title = r.optString("title"),
             artist = r.optString("artist"),
             album = r.optString("album").ifBlank { null },
