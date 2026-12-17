@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -44,6 +45,7 @@ private val tabs = listOf(
 private sealed interface Detail {
     data class Artist(val name: String) : Detail
     data class Listing(val title: String, val songs: () -> List<Song>) : Detail
+    data class Category(val name: String) : Detail
 }
 
 private fun audioPermission() =
@@ -58,6 +60,16 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
     var settings by remember { mutableStateOf(false) }
     var formatFor by remember { mutableStateOf<Video?>(null) }
     val snack = remember { SnackbarHostState() }
+    val radial = remember { RadialMenuState() }
+    var catPickerFor by remember { mutableStateOf<Song?>(null) }
+    var catEdit by remember { mutableStateOf<String?>(null) }   // "" = nueva
+    SideEffect {
+        CoverStore.file = if (vm.coverVersion >= 0) vm.coverFile else null
+        CoverStore.version = vm.coverVersion
+    }
+    val coverLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(vm::setDefaultCover)
+    }
 
     // ---- Permisos
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -81,6 +93,9 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         if (r.resultCode == Activity.RESULT_OK) { vm.toast("Eliminada"); vm.refreshLibrary() }
     }
 
+    LaunchedEffect(vm.openTabRequest) {
+        vm.openTabRequest?.let { tab = it; details.clear(); nowPlaying = false; vm.openTabRequest = null }
+    }
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
 
     val actions = Actions(
@@ -99,6 +114,10 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         },
         settings = { settings = true },
         goOnline = { q -> tab = 5; details.clear(); nowPlaying = false; if (q != null) vm.search(q) },
+        pickCategory = { catPickerFor = it },
+        openCategory = { details.add(Detail.Category(it)) },
+        editCategory = { catEdit = it ?: "" },
+        recognizePhone = { ctx.startActivity(Intent(ctx, com.personal.musicdl.RecognizeActivity::class.java)) },
     )
 
     // En modo ventana flotante solo se ve el vídeo
@@ -116,6 +135,7 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         }
     }
 
+    CompositionLocalProvider(LocalRadial provides radial) {
     Box(Modifier.fillMaxSize().background(Pal.Black)) {
         Scaffold(
             containerColor = Pal.Black,
@@ -133,7 +153,7 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
                                 alwaysShowLabel = false,
                                 colors = NavigationBarItemDefaults.colors(
                                     indicatorColor = Pal.MauveDark,
-                                    selectedIconColor = Color(0xFFF6DDF1),
+                                    selectedIconColor = Pal.OnMauve,
                                     selectedTextColor = Pal.Text,
                                     unselectedIconColor = Pal.TextDim,
                                 )
@@ -148,6 +168,7 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
                 when {
                     d is Detail.Artist -> DetailScreen(actions, d.name, vm.artists[d.name].orEmpty(), { details.removeAt(details.lastIndex) }, round = true)
                     d is Detail.Listing -> DetailScreen(actions, d.title, d.songs(), { details.removeAt(details.lastIndex) })
+                    d is Detail.Category -> DetailScreen(actions, d.name, vm.categorySongs(d.name), { details.removeAt(details.lastIndex) }, category = d.name)
                     tab == 0 -> HomeScreen(actions, ::requestPerms)
                     tab == 1 -> TracksScreen(actions)
                     tab == 2 -> ArtistsScreen(actions)
@@ -164,10 +185,42 @@ fun AppRoot(vm: MainViewModel, inPip: Boolean) {
         AnimatedVisibility(vm.videoOpen != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             VideoScreen(vm, onDownload = { formatFor = it }, onClose = vm::closeVideo)
         }
+        RadialMenuHost(radial)
+    }
     }
 
     RecognizeDialog(vm) { tab = 5; details.clear(); nowPlaying = false }
-    if (settings) SettingsDialog(vm) { settings = false }
+    if (settings) SettingsDialog(
+        vm,
+        onPickCover = { coverLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onAddWidget = {
+            val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
+            if (mgr.isRequestPinAppWidgetSupported)
+                mgr.requestPinAppWidget(android.content.ComponentName(ctx, com.personal.musicdl.RecognizeWidget::class.java), null, null)
+            else vm.toast("Mantén pulsado el escritorio → Widgets → MusicDL")
+        },
+        onAddTile = {
+            if (Build.VERSION.SDK_INT >= 33) {
+                ctx.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+                    android.content.ComponentName(ctx, com.personal.musicdl.RecognizeTile::class.java),
+                    "Reconocer canción",
+                    android.graphics.drawable.Icon.createWithResource(ctx, com.personal.musicdl.R.drawable.ic_launcher_monochrome),
+                    ContextCompat.getMainExecutor(ctx)
+                ) { }
+            } else vm.toast("Desliza Ajustes rápidos → ✏ Editar → arrastra \"Reconocer canción\"")
+        },
+    ) { settings = false }
+    catPickerFor?.let { s -> CategoryPicker(vm, s) { catPickerFor = null } }
+    catEdit?.let { old ->
+        CategoryEditDialog(vm, old.ifEmpty { null }) { newName ->
+            catEdit = null
+            // si se renombró la categoría abierta, actualizar la pila
+            if (old.isNotEmpty() && newName != null) {
+                val i = details.indexOfFirst { it is Detail.Category && it.name == old }
+                if (i >= 0) details[i] = Detail.Category(newName)
+            }
+        }
+    }
     formatFor?.let { v -> FormatSheet(v, onPick = { f -> vm.download(v, f); formatFor = null }, onDismiss = { formatFor = null }) }
 }
 

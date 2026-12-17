@@ -42,28 +42,40 @@ class Actions(
     val delete: (Song) -> Unit,
     val share: (Song) -> Unit,
     val recognize: () -> Unit,
+    val recognizePhone: () -> Unit,
     val settings: () -> Unit,
     val goOnline: (String?) -> Unit,
+    val pickCategory: (Song) -> Unit,
+    val openCategory: (String) -> Unit,
+    val editCategory: (String?) -> Unit,   // null = crear nueva
 )
 
-@Composable
-fun SongMenuItems(a: Actions, song: Song, close: () -> Unit) {
-    DropdownMenuItem(text = { Text("Reproducir siguiente") }, leadingIcon = { Icon(Icons.Rounded.QueuePlayNext, null) },
-        onClick = { a.vm.player.playNext(song); a.vm.toast("Se reproducirá a continuación"); close() })
-    DropdownMenuItem(text = { Text("Añadir a la cola") }, leadingIcon = { Icon(Icons.Rounded.AddToQueue, null) },
-        onClick = { a.vm.player.addToQueue(song); a.vm.toast("Añadida a la cola"); close() })
-    DropdownMenuItem(text = { Text("Ir al artista") }, leadingIcon = { Icon(Icons.Rounded.Person, null) },
-        onClick = { a.openArtist(song.artist); close() })
-    DropdownMenuItem(text = { Text("Buscar vídeo en YouTube") }, leadingIcon = { Icon(Icons.Rounded.SmartDisplay, null) },
-        onClick = { a.goOnline("${song.artist} - ${song.title}"); close() })
-    DropdownMenuItem(text = { Text("Compartir archivo") }, leadingIcon = { Icon(Icons.Rounded.Share, null) },
-        onClick = { a.share(song); close() })
-    DropdownMenuItem(text = { Text("Eliminar del dispositivo") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Pal.Ember2) },
-        onClick = { a.delete(song); close() })
+/** Opciones del menú semicircular de una canción. */
+fun songOptions(a: Actions, song: Song, category: String? = null): List<RadialOption> {
+    val vm = a.vm
+    val fav = song.id.toString() in vm.favorites
+    return buildList {
+        add(RadialOption("Reproducir siguiente", Icons.Rounded.QueuePlayNext) { vm.player.playNext(song); vm.toast("Se reproducirá a continuación") })
+        add(RadialOption("Añadir a la cola", Icons.Rounded.AddToQueue) { vm.player.addToQueue(song); vm.toast("Añadida a la cola") })
+        add(RadialOption(if (fav) "Quitar de favoritos" else "Favorito", if (fav) Icons.Rounded.HeartBroken else Icons.Rounded.Favorite) { vm.toggleFavorite(song.id) })
+        if (category != null) add(RadialOption("Quitar de \"$category\"", Icons.Rounded.RemoveCircleOutline) { vm.removeFromCategory(category, song.id) })
+        else add(RadialOption("Categorías", Icons.Rounded.Label) { a.pickCategory(song) })
+        add(RadialOption("Ir al artista", Icons.Rounded.Person) { a.openArtist(song.artist) })
+        add(RadialOption("Ver en YouTube", Icons.Rounded.SmartDisplay) { a.goOnline("${song.artist} - ${song.title}") })
+        add(RadialOption("Compartir", Icons.Rounded.Share) { a.share(song) })
+        add(RadialOption("Eliminar", Icons.Rounded.DeleteOutline, danger = true) { a.delete(song) })
+    }
 }
 
+/** Opciones para un grupo de canciones (carpeta, artista, categoría). */
+fun groupOptions(a: Actions, songs: () -> List<Song>, extra: List<RadialOption> = emptyList()): List<RadialOption> = listOf(
+    RadialOption("Reproducir", Icons.Rounded.PlayArrow) { a.vm.play(songs(), 0) },
+    RadialOption("Aleatorio", Icons.Rounded.Shuffle) { songs().let { l -> a.vm.play(l, l.indices.randomOrNull() ?: 0, true) } },
+    RadialOption("Añadir a la cola", Icons.Rounded.AddToQueue) { songs().forEach { a.vm.player.addToQueue(it) }; a.vm.toast("Añadidas a la cola") },
+) + extra
+
 @Composable
-fun SongList(a: Actions, songs: List<Song>, header: @Composable () -> Unit = {}) {
+fun SongList(a: Actions, songs: List<Song>, category: String? = null, header: @Composable () -> Unit = {}) {
     val vm = a.vm
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
         item { header() }
@@ -74,7 +86,8 @@ fun SongList(a: Actions, songs: List<Song>, header: @Composable () -> Unit = {})
                 favorite = s.id.toString() in vm.favorites,
                 onClick = { vm.play(songs, i) },
                 onFavorite = { vm.toggleFavorite(s.id) },
-            ) { close -> SongMenuItems(a, s, close) }
+                options = { songOptions(a, s, category) },
+            )
         }
     }
 }
@@ -92,7 +105,7 @@ fun HomeScreen(a: Actions, requestPermission: () -> Unit) {
                 IconButton(onClick = a.settings) { Icon(Icons.Rounded.Tune, "Ajustes") }
             }
         }
-        item { RecognizeCard(onClick = a.recognize) }
+        item { RecognizeCard(onClick = a.recognize, onPhone = a.recognizePhone) }
         if (!vm.hasPermission) item {
             Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = Pal.Card)) {
                 Column(Modifier.padding(16.dp)) {
@@ -123,47 +136,58 @@ fun HomeScreen(a: Actions, requestPermission: () -> Unit) {
         }
         if (vm.recentlyPlayed.isNotEmpty()) {
             item { SectionTitle(Icons.Rounded.History, "Escuchado recientemente") { a.openList("Historial") { vm.recentlyPlayed } } }
-            item { SongCarousel(vm.recentlyPlayed) { i -> vm.play(vm.recentlyPlayed, i) } }
+            item { SongCarousel(a, vm.recentlyPlayed) { i -> vm.play(vm.recentlyPlayed, i) } }
         }
         if (vm.recentlyAdded.isNotEmpty()) {
             item { SectionTitle(Icons.Rounded.NewReleases, "Añadidas recientemente") { a.openList("Añadidas recientemente") { vm.recentlyAdded } } }
-            item { SongCarousel(vm.recentlyAdded) { i -> vm.play(vm.recentlyAdded, i) } }
+            item { SongCarousel(a, vm.recentlyAdded) { i -> vm.play(vm.recentlyAdded, i) } }
         }
         if (vm.mostPlayed.isNotEmpty()) {
             val top = vm.mostPlayed.map { it.first }.take(20)
             item { SectionTitle(Icons.Rounded.EmojiEvents, "Más reproducidas") { a.openList("Más reproducidas") { vm.mostPlayed.map { it.first } } } }
-            item { SongCarousel(top) { i -> vm.play(top, i) } }
+            item { SongCarousel(a, top) { i -> vm.play(top, i) } }
         }
     }
 }
 
 @Composable
-fun RecognizeCard(onClick: () -> Unit) {
+fun RecognizeCard(onClick: () -> Unit, onPhone: () -> Unit) {
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = Pal.Card,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
             .border(1.5.dp, Pal.Fire, RoundedCornerShape(24.dp))
     ) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(Pal.Fire), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Mic, null, tint = Color.White, modifier = Modifier.size(34.dp))
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(Pal.Fire), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Mic, null, tint = Color.White, modifier = Modifier.size(34.dp))
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Reconocer canción", style = MaterialTheme.typography.titleLarge)
+                    Text("Con el micrófono: acerca el móvil a la música", style = MaterialTheme.typography.bodySmall, color = Pal.TextDim)
+                }
             }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Reconocer canción", style = MaterialTheme.typography.titleLarge)
-                Text("Toca y acerca el móvil a la música que suena", style = MaterialTheme.typography.bodySmall, color = Pal.TextDim)
+            Spacer(Modifier.height(10.dp))
+            Surface(onClick = onPhone, shape = RoundedCornerShape(50), color = Pal.CardHi, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.PhoneAndroid, null, tint = Pal.Ember2)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Lo que suena en el teléfono (otra app)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.ChevronRight, null, tint = Pal.TextDim)
+                }
             }
         }
     }
 }
 
 @Composable
-fun SongCarousel(songs: List<Song>, onClick: (Int) -> Unit) {
+fun SongCarousel(a: Actions, songs: List<Song>, onClick: (Int) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
-            Column(Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(Pal.Card).clickable { onClick(i) }) {
+            Column(Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(Pal.Card)
+                .radialMenu(s.id, s.title) { songOptions(a, s) }.clickable { onClick(i) }) {
                 SongArtImage(s, Modifier.size(140.dp), RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 Column(Modifier.padding(10.dp)) {
                     Text(s.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -239,7 +263,10 @@ fun ArtistsScreen(a: Actions) {
         ) {
             items(names, key = { it }) { name ->
                 val list = vm.artists[name].orEmpty()
-                Column(Modifier.clickable { a.openArtist(name) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.radialMenu(name, name) { groupOptions(a, { vm.artists[name].orEmpty() }) }.clickable { a.openArtist(name) },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     SongArtImage(list.firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f), CircleShape)
                     Spacer(Modifier.height(6.dp))
                     Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -255,52 +282,91 @@ fun ArtistsScreen(a: Actions) {
 @Composable
 fun ListsScreen(a: Actions) {
     val vm = a.vm
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Listas")
-        val cards = listOf(
-            Triple("Historial", Icons.Rounded.History, Color(0xFF2A2A2E)) to vm.historyTotal,
-            Triple("Más reproducidas", Icons.Rounded.EmojiEvents, Color(0xFF1E2B22)) to vm.mostPlayed.size,
-            Triple("Favoritos", Icons.Rounded.Favorite, Color(0xFF2E1D20)) to vm.favoriteSongs.size,
-            Triple("Descargadas", Icons.Rounded.Download, Color(0xFF1C2333)) to vm.songs.count { it.folder.contains("MusicDL") },
-        )
-        LazyVerticalGrid(
-            GridCells.Fixed(2), contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(cards) { (meta, count) ->
-                val (title, icon, color) = meta
-                Surface(
-                    onClick = {
-                        when (title) {
-                            "Historial" -> a.openList(title) { vm.history.mapNotNull { vm.song(it) } }
-                            "Más reproducidas" -> a.openList(title) { vm.mostPlayed.map { it.first } }
-                            "Favoritos" -> a.openList(title) { vm.favoriteSongs }
-                            else -> a.openList(title) { vm.songs.filter { it.folder.contains("MusicDL") }.sortedByDescending { it.dateAdded } }
+    data class Card(val title: String, val icon: ImageVector, val count: Int, val songs: () -> List<Song>)
+    val cards = listOf(
+        Card("Historial", Icons.Rounded.History, vm.historyTotal) { vm.history.mapNotNull { vm.song(it) } },
+        Card("Más reproducidas", Icons.Rounded.EmojiEvents, vm.mostPlayed.size) { vm.mostPlayed.map { it.first } },
+        Card("Favoritos", Icons.Rounded.Favorite, vm.favoriteSongs.size) { vm.favoriteSongs },
+        Card("Descargadas", Icons.Rounded.Download, vm.songs.count { it.folder.contains("MusicDL") }) {
+            vm.songs.filter { it.folder.contains("MusicDL") }.sortedByDescending { it.dateAdded }
+        },
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        item { ScreenHeader("Listas") }
+        items(cards.chunked(2)) { row ->
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEachIndexed { j, c ->
+                    Surface(
+                        onClick = { a.openList(c.title, c.songs) },
+                        color = Pal.tint(cards.indexOf(c)), shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).radialMenu(c.title, c.title) { groupOptions(a, c.songs) }
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(c.icon, null, tint = Pal.Mauve)
+                            Spacer(Modifier.width(10.dp))
+                            Text(c.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${c.count}", style = MaterialTheme.typography.titleSmall)
                         }
-                    },
-                    color = color, shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, null, tint = Pal.Mauve)
-                        Spacer(Modifier.width(10.dp))
-                        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("$count", style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }
         }
-        if (vm.recognizedHistory.isNotEmpty()) {
-            SectionTitle(Icons.Rounded.GraphicEq, "Canciones reconocidas")
-            LazyColumn(contentPadding = PaddingValues(bottom = 170.dp)) {
-                items(vm.recognizedHistory) { q ->
-                    ListItem(
-                        headlineContent = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { Icon(Icons.Rounded.Mic, null, tint = Pal.Ember2) },
-                        trailingContent = { Icon(Icons.Rounded.Search, null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { a.goOnline(q) }
-                    )
+
+        // ---- Categorías del usuario
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Label, null, tint = Pal.Mauve)
+                Spacer(Modifier.width(10.dp))
+                Text("Mis categorías", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                FilledTonalButton(onClick = { a.editCategory(null) }) {
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text("Nueva")
                 }
+            }
+        }
+        if (vm.categories.isEmpty()) item {
+            Text(
+                "Crea categorías (Gym, Para dormir, Fiesta…) y añade canciones manteniéndolas pulsadas → Categorías. " +
+                    "Al tocar una categoría solo suenan sus canciones.",
+                style = MaterialTheme.typography.bodySmall, color = Pal.TextDim, modifier = Modifier.padding(horizontal = 20.dp)
+            )
+        }
+        items(vm.categories.keys.toList(), key = { "cat_$it" }) { name ->
+            val list = vm.categorySongs(name)
+            Surface(
+                onClick = { a.openCategory(name) },
+                color = Pal.Card, shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                    .radialMenu("cat_$name", name) {
+                        groupOptions(a, { vm.categorySongs(name) }, listOf(
+                            RadialOption("Renombrar", Icons.Rounded.Edit) { a.editCategory(name) },
+                            RadialOption("Borrar categoría", Icons.Rounded.DeleteOutline, danger = true) { vm.deleteCategory(name) },
+                        ))
+                    }
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SongArtImage(list.firstOrNull(), Modifier.size(56.dp), RoundedCornerShape(14.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${list.size} pistas", style = MaterialTheme.typography.bodySmall, color = Pal.TextDim)
+                    }
+                    IconButton(onClick = { vm.play(list, 0) }, enabled = list.isNotEmpty()) {
+                        Icon(Icons.Rounded.PlayCircle, "Reproducir", tint = Pal.Mauve, modifier = Modifier.size(34.dp))
+                    }
+                }
+            }
+        }
+
+        if (vm.recognizedHistory.isNotEmpty()) {
+            item { SectionTitle(Icons.Rounded.GraphicEq, "Canciones reconocidas") }
+            items(vm.recognizedHistory) { q ->
+                ListItem(
+                    headlineContent = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { Icon(Icons.Rounded.Mic, null, tint = Pal.Ember2) },
+                    trailingContent = { Icon(Icons.Rounded.Search, null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { a.goOnline(q) }
+                )
             }
         }
     }
@@ -330,9 +396,15 @@ fun FoldersScreen(a: Actions) {
                     },
                     trailingContent = { Switch(checked = on, onCheckedChange = { vm.toggleFolder(folder) }) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(enabled = on) {
-                        a.openList(folder.trimEnd('/').substringAfterLast('/')) { vm.folders[folder].orEmpty() }
-                    }
+                    modifier = Modifier
+                        .radialMenu(folder, folder) {
+                            groupOptions(a, { vm.folders[folder].orEmpty() }, listOf(
+                                RadialOption(if (on) "Ocultar carpeta" else "Mostrar carpeta", if (on) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility) { vm.toggleFolder(folder) }
+                            ))
+                        }
+                        .clickable(enabled = on) {
+                            a.openList(folder.trimEnd('/').substringAfterLast('/')) { vm.folders[folder].orEmpty() }
+                        }
                 )
             }
         }
@@ -342,14 +414,22 @@ fun FoldersScreen(a: Actions) {
 // ------------------------------------------------------------------ Detalle (artista / carpeta / lista)
 
 @Composable
-fun DetailScreen(a: Actions, title: String, songs: List<Song>, onBack: () -> Unit, round: Boolean = false) {
+fun DetailScreen(a: Actions, title: String, songs: List<Song>, onBack: () -> Unit, round: Boolean = false, category: String? = null) {
     val vm = a.vm
     Surface(Modifier.fillMaxSize(), color = Pal.Black) {
-        SongList(a, songs) {
+        SongList(a, songs, category) {
             Column {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Atrás") }
+                    Spacer(Modifier.weight(1f))
+                    if (category != null) {
+                        IconButton(onClick = { a.editCategory(category) }) { Icon(Icons.Rounded.Edit, "Renombrar") }
+                    }
                 }
+                if (category != null && songs.isEmpty()) Text(
+                    "Categoría vacía. Mantén pulsada una canción y elige \"Categorías\" para añadirla aquí.",
+                    style = MaterialTheme.typography.bodySmall, color = Pal.TextDim, modifier = Modifier.padding(20.dp)
+                )
                 Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     SongArtImage(songs.firstOrNull(), Modifier.size(110.dp), if (round) CircleShape else RoundedCornerShape(20.dp))
                     Spacer(Modifier.width(16.dp))

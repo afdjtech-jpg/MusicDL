@@ -59,7 +59,7 @@ fun OnlineScreen(a: Actions, onDownload: (Video) -> Unit) {
         // Barra de búsqueda tipo pastilla
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(50))
-                .border(1.dp, Color(0xFF3A353E), RoundedCornerShape(50)).background(Pal.Surface)
+                .border(1.dp, Pal.Outline, RoundedCornerShape(50)).background(Pal.Surface)
                 .padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -101,7 +101,7 @@ fun OnlineScreen(a: Actions, onDownload: (Video) -> Unit) {
 @Composable
 private fun SearchSuggestions(vm: MainViewModel, a: Actions) {
     LazyColumn(contentPadding = PaddingValues(bottom = 170.dp)) {
-        item { RecognizeCard(onClick = a.recognize) }
+        item { RecognizeCard(onClick = a.recognize, onPhone = a.recognizePhone) }
         if (vm.searchHistory.isNotEmpty()) {
             item {
                 Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -185,14 +185,14 @@ private fun DownloadsList(vm: MainViewModel) {
                         Text(t.line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             color = when (t.state) {
                                 DownloadTask.State.FAILED -> Pal.Ember2
-                                DownloadTask.State.DONE -> Color(0xFF8FD19E)
+                                DownloadTask.State.DONE -> Pal.Good
                                 else -> Pal.TextDim
                             })
                     }
                     when (t.state) {
                         DownloadTask.State.RUNNING, DownloadTask.State.QUEUED ->
                             IconButton(onClick = { vm.cancel(t) }) { Icon(Icons.Rounded.Close, "Cancelar") }
-                        DownloadTask.State.DONE -> Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF8FD19E), modifier = Modifier.padding(12.dp))
+                        DownloadTask.State.DONE -> Icon(Icons.Rounded.CheckCircle, null, tint = Pal.Good, modifier = Modifier.padding(12.dp))
                         DownloadTask.State.FAILED -> IconButton(onClick = { vm.download(t.video, t.format) }) { Icon(Icons.Rounded.Replay, "Reintentar") }
                         else -> {}
                     }

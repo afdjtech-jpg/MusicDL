@@ -30,6 +30,17 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        // Mantener el widget al día
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onEvents(p: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                WidgetState.update(
+                    this@PlaybackService,
+                    p.mediaMetadata.title?.toString(),
+                    p.mediaMetadata.artist?.toString(),
+                    p.isPlaying
+                )
+            }
+        })
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

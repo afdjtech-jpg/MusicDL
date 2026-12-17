@@ -33,7 +33,7 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
     var pos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(p.isPlaying, p.currentId) { while (true) { pos = p.position(); delay(500) } }
     Surface(
-        onClick = onOpen, color = Color(0xFF1B181E), shape = RoundedCornerShape(22.dp),
+        onClick = onOpen, color = Pal.MiniBg, shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Column {
@@ -69,11 +69,11 @@ fun NowPlayingScreen(vm: MainViewModel, onClose: () -> Unit, onArtist: (String) 
     LaunchedEffect(Unit) { while (true) { if (dragging == null) pos = p.position(); delay(400) } }
     val d = p.durationMs.coerceAtLeast(1)
 
-    Box(Modifier.fillMaxSize().background(Pal.Black)) {
+    Surface(Modifier.fillMaxSize(), color = Pal.Black, contentColor = Pal.Text) { Box(Modifier.fillMaxSize()) {
         if (Build.VERSION.SDK_INT >= 31) {
             SongArtImage(song, Modifier.fillMaxSize().blur(60.dp), RoundedCornerShape(0.dp))
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xAA000000), Color(0xF2000000), Pal.Black))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Pal.Black.copy(alpha = 0.6f), Pal.Black.copy(alpha = 0.95f), Pal.Black))))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Cerrar") }
@@ -145,4 +145,5 @@ fun NowPlayingScreen(vm: MainViewModel, onClose: () -> Unit, onArtist: (String) 
             Spacer(Modifier.height(12.dp))
         }
     }
+}
 }

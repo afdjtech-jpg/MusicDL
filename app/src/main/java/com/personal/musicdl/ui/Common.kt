@@ -1,8 +1,10 @@
 package com.personal.musicdl.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,23 +22,55 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import androidx.compose.foundation.Image
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.personal.musicdl.R
 import com.personal.musicdl.Song
 import com.personal.musicdl.art
 
-/** Portada de una canción local con icono de nota si no tiene. */
+/** Carátula predeterminada elegida por el usuario (o el dragón si no eligió ninguna). */
+object CoverStore {
+    var file by mutableStateOf<java.io.File?>(null)
+    var version by mutableIntStateOf(0)
+}
+
+@Composable
+fun DefaultCover(modifier: Modifier = Modifier) {
+    val f = CoverStore.file
+    Box(modifier.background(Pal.Fire), contentAlignment = Alignment.Center) {
+        if (f != null) {
+            val ctx = LocalContext.current
+            AsyncImage(
+                model = ImageRequest.Builder(ctx).data(f)
+                    .memoryCacheKey("default_cover_${CoverStore.version}")
+                    .diskCacheKey("default_cover_${CoverStore.version}")
+                    .build(),
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)))
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize(0.95f))
+        }
+    }
+}
+
+/** Portada de una canción local; si no tiene, la carátula predeterminada. */
 @Composable
 fun SongArtImage(song: Song?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(14.dp)) {
     Box(modifier.clip(shape).background(Pal.CardHi), contentAlignment = Alignment.Center) {
         if (song == null) {
-            Icon(Icons.Rounded.MusicNote, null, tint = Pal.TextDim)
+            DefaultCover(Modifier.fillMaxSize())
         } else {
             SubcomposeAsyncImage(
                 model = song.art,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.MusicNote, null, tint = Pal.TextDim) } },
+                error = { DefaultCover(Modifier.fillMaxSize()) },
                 loading = { Box(Modifier.fillMaxSize().background(Pal.CardHi)) },
             )
         }
@@ -60,7 +94,7 @@ fun Pill(text: String, icon: ImageVector? = null, selected: Boolean = false, onC
         onClick = onClick,
         shape = RoundedCornerShape(50),
         color = if (selected) Pal.MauveDark else Pal.Card,
-        contentColor = if (selected) Color(0xFFF6DDF1) else Pal.Text,
+        contentColor = if (selected) Pal.OnMauve else Pal.Text,
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
@@ -76,8 +110,7 @@ fun RoundIconButton(icon: ImageVector, desc: String?, size: Dp = 44.dp, tint: Co
     }
 }
 
-/** Fila de canción al estilo de la captura de "Pistas": portada, título, artista, álbum, duración, favorito, menú. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Fila de canción: portada, título, artista, álbum, duración, favorito y menú radial (pulsación larga o ⋮). */
 @Composable
 fun SongRow(
     song: Song,
@@ -85,22 +118,24 @@ fun SongRow(
     favorite: Boolean,
     onClick: () -> Unit,
     onFavorite: () -> Unit,
-    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+    options: () -> List<RadialOption>,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val radial = LocalRadial.current
+    var dots by remember { mutableStateOf(Offset.Zero) }
     Box(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(if (playing) Pal.Playing else androidx.compose.ui.graphics.SolidColor(Pal.Surface))
-            .combinedClickable(onClick = onClick, onLongClick = { open = true })
+            .radialMenu(song.id, song.title, options)
+            .clickable(onClick = onClick)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             SongArtImage(song, Modifier.size(62.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (playing) Color(0xFFF6DDF1) else Pal.Text)
+                    color = if (playing) Pal.OnMauve else Pal.Text)
                 Text(song.artist, style = MaterialTheme.typography.bodySmall, color = Pal.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.album, style = MaterialTheme.typography.bodySmall, color = Pal.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -113,10 +148,12 @@ fun SongRow(
                     )
                 }
             }
-            Box {
-                IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "Más", tint = Pal.TextDim) }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu { open = false } }
-            }
+            IconButton(
+                onClick = { radial.open(dots, song.title, options(), drag = false) },
+                modifier = Modifier.onGloballyPositioned { c ->
+                    dots = c.positionInRoot() + Offset(c.size.width / 2f, c.size.height / 2f)
+                }
+            ) { Icon(Icons.Rounded.MoreVert, "Más", tint = Pal.TextDim) }
         }
     }
 }

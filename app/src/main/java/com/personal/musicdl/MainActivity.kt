@@ -8,7 +8,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.personal.musicdl.ui.AppRoot
 import com.personal.musicdl.ui.MusicTheme
 
@@ -23,7 +27,17 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         handleShare(intent)
-        setContent { MusicTheme { AppRoot(vm, inPip.value) } }
+        setContent {
+            val dark = when (vm.themeMode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+            val view = LocalView.current
+            SideEffect {
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            MusicTheme(dark) { AppRoot(vm, inPip.value) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -49,8 +63,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_SEARCH)?.let { q ->
+            intent.removeExtra(EXTRA_SEARCH)
+            vm.openTabRequest = 5
+            vm.search(q)
+            return
+        }
         if (intent?.action == Intent.ACTION_SEND) {
+            vm.openTabRequest = 5
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let(vm::onSharedText)
         }
+    }
+
+    companion object {
+        const val EXTRA_SEARCH = "search"
     }
 }

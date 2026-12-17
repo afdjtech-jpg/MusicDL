@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">MusicDL</string>
+    <string name="widget_desc">Reconoce la canción que suena y controla la música</string>
+    <string name="tile_label">Reconocer canción</string>
 </resources>

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,7 +36,7 @@ import com.personal.musicdl.RecState
 fun RecognizeDialog(vm: MainViewModel, onSearch: () -> Unit) {
     if (vm.recState == RecState.IDLE) return
     Dialog(onDismissRequest = vm::dismissRecognition, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(color = Color(0xF00A090C), modifier = Modifier.fillMaxSize()) {
+        Surface(color = Pal.Black.copy(alpha = 0.96f), contentColor = Pal.Text, modifier = Modifier.fillMaxSize()) {
             Column(
                 Modifier.fillMaxSize().padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -98,7 +99,7 @@ fun RecognizeDialog(vm: MainViewModel, onSearch: () -> Unit) {
 }
 
 @Composable
-fun SettingsDialog(vm: MainViewModel, onClose: () -> Unit) {
+fun SettingsDialog(vm: MainViewModel, onPickCover: () -> Unit, onAddWidget: () -> Unit, onAddTile: () -> Unit, onClose: () -> Unit) {
     var token by remember { mutableStateOf(vm.auddToken) }
     var minDur by remember { mutableFloatStateOf(vm.minDurationSec.toFloat()) }
     val uri = LocalUriHandler.current
@@ -109,6 +110,30 @@ fun SettingsDialog(vm: MainViewModel, onClose: () -> Unit) {
         text = {
             LazyColumn {
                 item {
+                    Text("Apariencia", style = MaterialTheme.typography.labelLarge, color = Pal.Mauve)
+                    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Sistema" to Icons.Rounded.BrightnessAuto, "Día" to Icons.Rounded.LightMode, "Noche" to Icons.Rounded.DarkMode)
+                            .forEachIndexed { i, (label, icon) -> Pill(label, icon, vm.themeMode == i) { vm.setTheme(i) } }
+                    }
+                    Text("Carátula predeterminada (canciones sin portada)", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                        DefaultCover(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            TextButton(onClick = onPickCover) { Text("Elegir imagen") }
+                            if (vm.coverVersion >= 0) TextButton(onClick = vm::resetDefaultCover) { Text("Usar el dragón") }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("Accesos rápidos", style = MaterialTheme.typography.labelLarge, color = Pal.Mauve)
+                    Text("Reconocen lo que suena en el teléfono desde cualquier app.", style = MaterialTheme.typography.bodySmall, color = Pal.TextDim)
+                    OutlinedButton(onClick = onAddWidget, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(Icons.Rounded.Widgets, null); Spacer(Modifier.width(6.dp)); Text("Añadir widget al inicio")
+                    }
+                    OutlinedButton(onClick = onAddTile) {
+                        Icon(Icons.Rounded.DashboardCustomize, null); Spacer(Modifier.width(6.dp)); Text("Añadir a Ajustes rápidos")
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text("Reconocimiento (AudD)", style = MaterialTheme.typography.labelLarge, color = Pal.Mauve)
                     OutlinedTextField(token, { token = it }, label = { Text("Token API de AudD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = { uri.openUri("https://dashboard.audd.io/") }) { Text("Conseguir token gratis en dashboard.audd.io") }
@@ -136,3 +161,59 @@ fun SettingsDialog(vm: MainViewModel, onClose: () -> Unit) {
     )
 }
 
+/** Elegir en qué categorías está una canción (y crear nuevas). */
+@Composable
+fun CategoryPicker(vm: MainViewModel, song: com.personal.musicdl.Song, onClose: () -> Unit) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Pal.Surface,
+        title = { Text("Categorías", maxLines = 1) },
+        text = {
+            Column {
+                Text(song.title, style = MaterialTheme.typography.bodySmall, color = Pal.TextDim, maxLines = 1)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    items(vm.categories.keys.toList()) { name ->
+                        val inCat = song.id in vm.categories[name].orEmpty()
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable { vm.toggleInCategory(name, song.id) }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(inCat, { vm.toggleInCategory(name, song.id) })
+                            Text(name, modifier = Modifier.weight(1f))
+                            Text("${vm.categories[name].orEmpty().size}", color = Pal.TextDim, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(newName, { newName = it }, label = { Text("Nueva categoría") }, singleLine = true, modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        if (vm.createCategory(newName)) { vm.toggleInCategory(newName.trim(), song.id); newName = "" }
+                    }) { Icon(Icons.Rounded.AddCircle, "Crear", tint = Pal.Mauve) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Listo") } }
+    )
+}
+
+/** Crear (old = null) o renombrar una categoría. */
+@Composable
+fun CategoryEditDialog(vm: MainViewModel, old: String?, onDone: (String?) -> Unit) {
+    var name by remember { mutableStateOf(old ?: "") }
+    AlertDialog(
+        onDismissRequest = { onDone(null) },
+        containerColor = Pal.Surface,
+        title = { Text(if (old == null) "Nueva categoría" else "Renombrar categoría") },
+        text = { OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true) },
+        confirmButton = {
+            TextButton(onClick = {
+                if (old == null) { if (vm.createCategory(name)) onDone(name.trim()) }
+                else { vm.renameCategory(old, name); onDone(name.trim()) }
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancelar") } }
+    )
+}

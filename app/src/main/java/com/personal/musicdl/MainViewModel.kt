@@ -132,6 +132,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrElse { toast("No se pudo borrar: ${it.message}"); null }
 
+    /** Pestaña que la actividad pide abrir (p. ej. al tocar la notificación de una canción reconocida). */
+    var openTabRequest by mutableStateOf<Int?>(null)
+
+    // ---------- Tema ----------
+    var themeMode by mutableStateOf(prefs.themeMode); private set
+    fun setTheme(m: Int) { themeMode = m; prefs.themeMode = m }
+
+    // ---------- Carátula predeterminada ----------
+    val coverFile get() = java.io.File(getApplication<Application>().filesDir, "default_cover.jpg")
+    var coverVersion by mutableStateOf(if (coverFile.exists()) prefs.coverVersion else -1); private set
+
+    fun setDefaultCover(uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)!!.use { inp ->
+                        coverFile.outputStream().use { inp.copyTo(it) }
+                    }
+                }
+                prefs.coverVersion = prefs.coverVersion + 1
+                coverVersion = prefs.coverVersion
+                toast("Carátula predeterminada actualizada")
+            } catch (e: Exception) { toast("No se pudo usar esa imagen: ${e.message}") }
+        }
+    }
+
+    fun resetDefaultCover() { coverFile.delete(); coverVersion = -1 }
+
+    // ---------- Categorías ----------
+    var categories by mutableStateOf(prefs.categories); private set
+
+    private fun saveCats(m: Map<String, List<Long>>) { categories = m; prefs.categories = m }
+
+    fun createCategory(name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty() || n in categories) { toast(if (n.isEmpty()) "Escribe un nombre" else "Ya existe \"$n\""); return false }
+        saveCats(categories + (n to emptyList())); return true
+    }
+
+    fun renameCategory(old: String, new: String) {
+        val n = new.trim()
+        if (n.isEmpty() || n == old || n in categories) return
+        saveCats(categories.entries.associate { (k, v) -> (if (k == old) n else k) to v })
+    }
+
+    fun deleteCategory(name: String) { saveCats(categories - name) }
+
+    fun toggleInCategory(name: String, id: Long) {
+        val list = categories[name] ?: return
+        saveCats(categories + (name to if (id in list) list - id else list + id))
+    }
+
+    fun removeFromCategory(name: String, id: Long) {
+        val list = categories[name] ?: return
+        saveCats(categories + (name to (list - id)))
+    }
+
+    fun categorySongs(name: String): List<Song> = categories[name].orEmpty().mapNotNull { byId[it] }
+
     // ---------- yt-dlp ----------
     var ytReady by mutableStateOf(false); private set
     var ytStatus by mutableStateOf("Preparando motor de descargas…"); private set
@@ -167,7 +226,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val text = q.trim()
         if (text.isEmpty()) return
         query = text
-        if (!ytReady) { toast(ytStatus); return }
+        if (!ytReady) {
+            // Si el motor aún se está preparando, reintentar cuando esté listo
+            viewModelScope.launch {
+                while (!ytReady && !ytStatus.startsWith("Error")) kotlinx.coroutines.delay(300)
+                if (ytReady) search(text) else toast(ytStatus)
+            }
+            return
+        }
         if (isYoutubeUrl(text)) { openVideo(Video(extractId(text) ?: text, text, "", 0), text); return }
         searchHistory = (listOf(text) + searchHistory.filter { it != text }).take(15)
         prefs.searchHistory = searchHistory

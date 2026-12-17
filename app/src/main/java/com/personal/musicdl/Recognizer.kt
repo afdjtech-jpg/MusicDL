@@ -63,7 +63,7 @@ class Recognizer(private val context: Context) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("api_token", apiToken)
             .addFormDataPart("return", "spotify,apple_music")
-            .addFormDataPart("file", sample.name, sample.asRequestBody("audio/mp4".toMediaType()))
+            .addFormDataPart("file", sample.name, sample.asRequestBody((if (sample.extension == "wav") "audio/wav" else "audio/mp4").toMediaType()))
             .build()
         val req = Request.Builder().url("https://api.audd.io/").post(body).build()
         val text = http.newCall(req).execute().use { it.body?.string().orEmpty() }
